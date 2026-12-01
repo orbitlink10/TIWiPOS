@@ -862,7 +862,7 @@
 
         const price = parseMoney(option.dataset.price);
         const stock = parseInt(option.dataset.stock || 0, 10);
-        const serial = (option.dataset.serial || '').trim();
+        const serial = (option.dataset.selectedSerial || option.dataset.serial || '').trim();
 
         if (syncPrice) {
             unitInput.value = Number.isFinite(price) ? price.toFixed(2) : '';
@@ -908,6 +908,7 @@
             tile.classList.toggle('in-cart', available < Number(option.dataset.stock));
             tile.classList.toggle('is-out', available === 0);
         });
+        applyProductFilters(false);
     }
 
     function quantityAlreadyInCart(productId, excludeRow = null) {
@@ -993,7 +994,11 @@
         const hasManualPrice = unitInput.value !== null && unitInput.value.trim() !== '';
         const price = hasManualPrice ? parseMoney(unitInput.value) : defaultPrice;
         const stock = parseInt(option.dataset.stock || 0, 10);
-        const serialNumber = (option.dataset.serial || '').trim();
+        const serialNumber = (option.dataset.selectedSerial || option.dataset.serial || '').trim();
+        if (!serialNumber && JSON.parse(option.dataset.searchSerials || '[]').length) {
+            showFeedback('Search for the full serial number of the item to add.');
+            return false;
+        }
         const serial = serialNumber || 'N/A';
         const qty = parseInt(qtyInput.value || 0, 10);
         const inCartQty = quantityAlreadyInCart(productId);
@@ -1028,7 +1033,7 @@
 
         showFeedback('');
         const existingRow = Array.from(cartBody.querySelectorAll('tr')).find((row) =>
-            row.dataset.productId === String(productId) && Number(row.dataset.unitPrice) === price);
+            !serialNumber && !row.dataset.serial && row.dataset.productId === String(productId) && Number(row.dataset.unitPrice) === price);
         if (existingRow) {
             existingRow.querySelector('.line-qty-input').value = Number(existingRow.dataset.qty) + qty;
             updateCartRow(existingRow);
@@ -1059,6 +1064,7 @@
             <td class="action-col">
                 <button type="button" class="remove-btn">Remove</button>
                 <input type="hidden" name="items[${idx}][product_id]" value="${productId}">
+                <input type="hidden" name="items[${idx}][serial_number]" value="${escapeHtml(serialNumber)}">
                 <input type="hidden" name="items[${idx}][quantity]" value="${qty}" class="line-qty-hidden">
                 <input type="hidden" name="items[${idx}][unit_price]" value="${price.toFixed(2)}" class="line-price-hidden">
             </td>
@@ -1083,6 +1089,9 @@
         const term = searchInput.value.trim().toLowerCase();
         const currentValue = productSelect.value;
         let firstVisibleValue = '';
+        const inCartSerials = new Set(Array.from(cartBody.querySelectorAll('tr')).map(row => (row.dataset.serial || '').toLowerCase()).filter(Boolean));
+        const exactSerialMatch = Array.from(productSelect.options).some(option => option.value &&
+            [option.dataset.serial, ...JSON.parse(option.dataset.searchSerials || '[]')].some(serial => serial && serial.toLowerCase() === term));
 
         for (const option of productSelect.options) {
             if (!option.value) {
@@ -1090,17 +1099,26 @@
             }
 
             const serials = JSON.parse(option.dataset.searchSerials || '[]');
-            const text = [option.dataset.name, option.dataset.sku, option.dataset.barcode, option.dataset.serial, ...serials].join(' ').toLowerCase();
+            const selectedSerial = [option.dataset.serial, ...serials].find(serial => serial && serial.toLowerCase() === term) || option.dataset.serial || '';
+            option.dataset.selectedSerial = selectedSerial;
+            const text = [option.dataset.name, option.dataset.sku, option.dataset.barcode, option.dataset.serial].join(' ').toLowerCase();
             const categoryId = option.dataset.categoryId || '';
             const stock = parseInt(option.dataset.stock || '0', 10);
             const price = parseMoney(option.dataset.price);
             const matchesCategory = activeCategory === 'all' || categoryId === activeCategory;
-            const matchesTerm = term === '' || text.includes(term);
-            const visible = matchesCategory && matchesTerm && stock > 0 && price > 0;
+            const matchesTerm = exactSerialMatch ? selectedSerial.toLowerCase() === term : (term === '' || text.includes(term));
+            const visible = matchesCategory && matchesTerm && stock > quantityAlreadyInCart(option.value) && price > 0
+                && !(selectedSerial && inCartSerials.has(selectedSerial.toLowerCase()));
 
             option.hidden = !visible;
             const tile = productTiles.find((item) => item.dataset.productId === option.value);
-            if (tile) tile.hidden = !visible;
+            if (tile) {
+                tile.hidden = !visible;
+                tile.querySelector('.product-tile-code').textContent = selectedSerial ? 'Serial: ' + selectedSerial : (option.dataset.sku || 'Product');
+                const rowQty = tile.querySelector('.product-row-qty');
+                rowQty.readOnly = Boolean(selectedSerial);
+                if (selectedSerial) { rowQty.value = '1'; rowQty.max = '1'; }
+            }
             if (visible && !firstVisibleValue) {
                 firstVisibleValue = option.value;
             }
@@ -1269,6 +1287,7 @@
             showFeedback('An item from your previous cart is no longer available. Check stock before completing the sale.');
             return;
         }
+        productSelect.options[productSelect.selectedIndex].dataset.selectedSerial = item.serial_number || '';
         updateTotalsPreview(true);
         qtyInput.value = item.quantity;
         if (item.unit_price !== null && item.unit_price !== undefined) unitInput.value = item.unit_price;

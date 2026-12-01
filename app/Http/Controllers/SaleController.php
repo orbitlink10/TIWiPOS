@@ -274,6 +274,7 @@ class SaleController extends Controller
                 Rule::exists('products', 'id')->where(fn ($query) => $query->where('business_id', $businessId)),
             ],
             'items.*.quantity' => 'required|integer|min:1',
+            'items.*.serial_number' => 'nullable|string|max:255',
             'items.*.unit_price' => 'nullable|numeric|min:0',
             ...$this->paymentRules(),
             'apply_tax' => 'nullable|boolean',
@@ -287,6 +288,34 @@ class SaleController extends Controller
         ]);
 
         $branchId = Tenant::branchId();
+
+        $submittedSerials = [];
+        foreach ($data['items'] as &$item) {
+            $product = Product::findOrFail($item['product_id']);
+            $serial = trim((string) ($item['serial_number'] ?? $product->serial_number));
+            if ($serial === '') continue;
+            $key = mb_strtolower($serial);
+            if ((int) $item['quantity'] !== 1 || isset($submittedSerials[$key])) {
+                throw ValidationException::withMessages(['items' => 'Serial number ' . $serial . ' can only be added once.']);
+            }
+            if (strcasecmp(trim((string) $product->serial_number), $serial) !== 0) {
+                $receiptSerial = DB::table('purchase_receipt_serials as serials')
+                    ->join('purchase_receipt_lines as lines', 'lines.id', '=', 'serials.purchase_receipt_line_id')
+                    ->join('purchase_receipts as receipts', 'receipts.id', '=', 'lines.purchase_receipt_id')
+                    ->where('receipts.business_id', $businessId)
+                    ->when($branchId, fn ($query) => $query->where('receipts.branch_id', $branchId))
+                    ->where('lines.product_id', $product->id)
+                    ->whereRaw('LOWER(serials.serial_number) = ?', [$key])
+                    ->value('serials.serial_number');
+                if (!$receiptSerial) {
+                    throw ValidationException::withMessages(['items' => 'Invalid serial number for ' . $product->name . '.']);
+                }
+                $serial = $receiptSerial;
+            }
+            $submittedSerials[$key] = true;
+            $item['serial_number'] = $serial;
+        }
+        unset($item);
 
         // Check stock availability per product.
         $grouped = [];
@@ -324,6 +353,7 @@ class SaleController extends Controller
             $subtotal += $lineSubtotal;
             $lineItems[] = [
                 'product' => $product,
+                'serial_number' => $item['serial_number'] ?? $product->serial_number,
                 'quantity' => $item['quantity'],
                 'unit_price' => $unitPrice,
                 'unit_cost' => round((float) $product->cost, 2),
@@ -376,7 +406,7 @@ class SaleController extends Controller
                 ];
 
                 if ($this->saleItemsHasSerialNumberColumn()) {
-                    $payload['serial_number'] = $line['product']->serial_number;
+                    $payload['serial_number'] = $line['serial_number'];
                 }
                 if ($this->saleItemsHasUnitCostColumn()) {
                     $payload['unit_cost'] = $line['unit_cost'];
