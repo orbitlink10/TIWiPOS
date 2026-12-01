@@ -197,6 +197,19 @@ class SaleController extends Controller
             ->orderBy('name')
             ->get();
 
+        $receiptSerials = DB::table('purchase_receipt_serials as serials')
+            ->join('purchase_receipt_lines as lines', 'lines.id', '=', 'serials.purchase_receipt_line_id')
+            ->join('purchase_receipts as receipts', 'receipts.id', '=', 'lines.purchase_receipt_id')
+            ->where('receipts.business_id', Tenant::businessId())
+            ->when($branchId, fn ($query) => $query->where('receipts.branch_id', $branchId))
+            ->whereIn('lines.product_id', $products->modelKeys())
+            ->get(['lines.product_id', 'serials.serial_number'])
+            ->groupBy('product_id');
+
+        foreach ($products as $product) {
+            $product->setAttribute('search_serials', $receiptSerials->get($product->id, collect())->pluck('serial_number')->values()->all());
+        }
+
         $categories = \App\Models\Category::query()
             ->whereIn('id', $products->pluck('category_id')->filter()->unique()->values())
             ->orderBy('name')

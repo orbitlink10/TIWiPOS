@@ -599,7 +599,7 @@
                 <div class="field-grid two-col">
                     <label class="field">
                         Search Product
-                        <input id="search_product" class="control" type="search" placeholder="Search name, SKU or barcode..." autocomplete="off">
+                        <input id="search_product" class="control" type="search" placeholder="Search name, SKU, barcode or serial number..." autocomplete="off">
                     </label>
                     <label class="field">
                         Scan Barcode
@@ -611,7 +611,7 @@
                     <div class="product-list-head" aria-hidden="true"><span>Product</span><span>Stock</span><span>Price (KES)</span><span>Qty</span><span></span></div>
                     @foreach ($products as $product)
                         <div class="product-tile" data-product-id="{{ $product->id }}">
-                            <button type="button" class="product-row-name" aria-label="Add {{ $product->name }} to cart"><strong>{{ $product->name }}</strong><span class="product-tile-code">{{ $product->sku ?: 'Product' }}</span></button>
+                            <button type="button" class="product-row-name" aria-label="Add {{ $product->name }} to cart"><strong>{{ $product->name }}</strong><span class="product-tile-code">{{ $product->sku ?: 'Product' }}@if ($product->serial_number) · Serial: {{ $product->serial_number }}@endif</span></button>
                             <span class="product-tile-stock" aria-label="Available stock">{{ (int) ($product->stock_on_hand ?? 0) }}</span>
                             <span class="product-tile-price">{{ number_format((float) $product->price, 2) }}</span>
                             <input class="product-row-qty" form="catalogue_controls" type="number" min="1" step="1" max="{{ (int) ($product->stock_on_hand ?? 0) }}" value="1" aria-label="Quantity to add for {{ $product->name }}">
@@ -619,7 +619,7 @@
                         </div>
                     @endforeach
                 </div>
-                <p id="catalogue_empty" class="catalogue-empty" role="status">Start typing a product name, SKU or barcode to find products.</p>
+                <p id="catalogue_empty" class="catalogue-empty" role="status">Start typing a product name, SKU, barcode or serial number to find products.</p>
 
                 <details class="manual-entry" id="manual_entry"><summary>Enter quantity or adjust unit price</summary>
                 <label class="field" style="margin-top:12px;">
@@ -635,6 +635,7 @@
                                 data-stock="{{ (int) ($product->stock_on_hand ?? 0) }}"
                                 data-barcode="{{ $product->barcode }}"
                                 data-serial="{{ $product->serial_number }}"
+                                data-search-serials="{{ json_encode($product->search_serials) }}"
                                 data-category-id="{{ $product->category_id ?? '' }}"
                             >
                                 {{ $product->name }} ({{ $product->sku }}) - {{ (int) ($product->stock_on_hand ?? 0) }} on hand
@@ -1068,7 +1069,8 @@
                 continue;
             }
 
-            const text = [option.dataset.name, option.dataset.sku, option.dataset.barcode, option.dataset.serial].join(' ').toLowerCase();
+            const serials = JSON.parse(option.dataset.searchSerials || '[]');
+            const text = [option.dataset.name, option.dataset.sku, option.dataset.barcode, option.dataset.serial, ...serials].join(' ').toLowerCase();
             const categoryId = option.dataset.categoryId || '';
             const stock = parseInt(option.dataset.stock || '0', 10);
             const price = parseMoney(option.dataset.price);
@@ -1097,7 +1099,7 @@
         const catalogueEmpty = document.getElementById('catalogue_empty');
         catalogueEmpty.hidden = hasResults;
         catalogueEmpty.textContent = term === ''
-            ? 'Start typing a product name, SKU or barcode to find products.'
+            ? 'Start typing a product name, SKU, barcode or serial number to find products.'
             : 'No products found. Check your search or add stock to this branch.';
     }
 
