@@ -83,6 +83,7 @@ Route::middleware(['auth', 'subscription.gate'])->group(function () {
     Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
     Route::get('/sales/{sale}/edit', [SaleController::class, 'edit'])->middleware('role.ability:edit_sales')->name('sales.edit');
     Route::put('/sales/{sale}', [SaleController::class, 'update'])->middleware('role.ability:edit_sales')->name('sales.update');
+    Route::delete('/sales/{sale}', [SaleController::class, 'destroy'])->middleware('role.ability:edit_sales')->name('sales.destroy');
     Route::get('/sale/receipt/{sale}', [SaleController::class, 'receipt'])->name('sale.receipt');
 
     Route::get('/products', [ProductController::class, 'index'])->name('products');

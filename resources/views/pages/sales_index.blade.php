@@ -28,6 +28,10 @@
             @endif
         @endisset
 
+        @if(session('status'))
+            <div role="status" style="margin-top:10px; color:#166534;">{{ session('status') }}</div>
+        @endif
+
         <form method="GET" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin-top:10px;">
             <input type="text" name="q" value="{{ request('q') }}" placeholder="Search sale number or customer" style="padding:10px; border-radius:10px; border:1px solid #e5e7eb;">
             <input type="date" name="date" value="{{ request('date') }}" style="padding:10px; border-radius:10px; border:1px solid #e5e7eb;">
@@ -72,6 +76,11 @@
                                 <a class="btn" style="padding:8px 12px; font-size:13px;" href="{{ route('sale.receipt', $sale) }}">Receipt</a>
                                 @if(auth()->user()->canAccessAbility('edit_sales') && (!isset($currentBusiness) || $currentBusiness->subscription_status === 'active'))
                                     <a class="btn" style="padding:8px 12px; font-size:13px;" href="{{ route('sales.edit', $sale) }}">Edit</a>
+                                    <form method="POST" action="{{ route('sales.destroy', $sale) }}" style="display:inline;" onsubmit="return confirm('Delete this sale? Products will be returned to stock and its payment records removed. This cannot be undone.');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button class="btn" type="submit" style="padding:8px 12px; font-size:13px; background:#b91c1c;">Delete</button>
+                                    </form>
                                 @endif
                             </td>
                         </tr>

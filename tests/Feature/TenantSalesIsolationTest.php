@@ -150,6 +150,46 @@ class TenantSalesIsolationTest extends TestCase
         ]);
     }
 
+    public function test_deleting_sale_restores_stock_and_removes_payment_and_items(): void
+    {
+        [$business, $branch, $owner] = $this->createActiveTenant('Delete Retail', 'delete@example.com');
+        $product = $this->createProductWithStock($business->id, $branch->id, 'delete');
+        $this->actingAs($owner)->post(route('sale.store'), [
+            'items' => [['product_id' => $product->id, 'quantity' => 2]],
+            'method' => 'cash',
+        ])->assertRedirect();
+        $sale = Sale::firstOrFail();
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'quantity' => 8]);
+        $this->get(route('sales.index'))->assertSee(route('sales.destroy', $sale), false);
+        $this->delete(route('sales.destroy', $sale))->assertRedirect(route('sales.index'));
+        $this->assertDatabaseMissing('sales', ['id' => $sale->id]);
+        $this->assertDatabaseMissing('sale_items', ['sale_id' => $sale->id]);
+        $this->assertDatabaseMissing('payments', ['sale_id' => $sale->id]);
+        $this->assertDatabaseMissing('stock_movements', ['reference_type' => 'sale', 'reference_id' => $sale->id]);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'branch_id' => $branch->id, 'quantity' => 10]);
+        $this->delete(route('sales.destroy', $sale))->assertNotFound();
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'quantity' => 10]);
+    }
+
+    public function test_deleting_sale_is_restricted_to_authorized_tenant_users(): void
+    {
+        [$business, $branch, $owner] = $this->createActiveTenant('Protected Retail', 'protected@example.com');
+        [, , $otherOwner] = $this->createActiveTenant('Other Retail', 'other@example.com');
+        $product = $this->createProductWithStock($business->id, $branch->id, 'protected');
+        $this->actingAs($owner)->post(route('sale.store'), [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'method' => 'cash',
+        ])->assertRedirect();
+        $sale = Sale::firstOrFail();
+        $this->actingAs($otherOwner)->delete(route('sales.destroy', $sale))->assertNotFound();
+        $cashier = User::factory()->create([
+            'business_id' => $business->id, 'branch_id' => $branch->id, 'role' => 'cashier',
+        ]);
+        $this->actingAs($cashier)->delete(route('sales.destroy', $sale))->assertForbidden();
+        $this->assertDatabaseHas('sales', ['id' => $sale->id]);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'quantity' => 9]);
+    }
+
     private function createActiveTenant(string $name, string $billingEmail): array
     {
         $business = Business::create([

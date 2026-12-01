@@ -591,6 +591,49 @@ class SaleController extends Controller
         return redirect()->route('sale.receipt', $sale->id)->with('status', 'Sale updated.');
     }
 
+    public function destroy(Sale $sale)
+    {
+        $this->ensureSaleIsVisible($sale);
+        $this->ensureAdmin();
+
+        DB::transaction(function () use ($sale) {
+            $sale = Sale::whereKey($sale->id)->lockForUpdate()->firstOrFail();
+            $branchId = $sale->branch_id ?? Tenant::branchId();
+            $movements = StockMovement::where('reference_type', 'sale')
+                ->where('reference_id', $sale->id)->lockForUpdate()->get();
+
+            // Older sales may not have inventory movements recorded.
+            $returns = $movements->isNotEmpty()
+                ? $movements->filter(fn ($movement) => $movement->quantity_change < 0)
+                    ->map(fn ($movement) => [
+                        'product_id' => $movement->product_id,
+                        'location' => $movement->location ?: self::PRIMARY_LOCATION,
+                        'quantity' => abs((int) $movement->quantity_change),
+                    ])
+                : $sale->items->map(fn ($item) => [
+                    'product_id' => $item->product_id,
+                    'location' => self::PRIMARY_LOCATION,
+                    'quantity' => (int) $item->quantity,
+                ]);
+
+            foreach ($returns as $return) {
+                $stock = ProductStock::firstOrCreate([
+                    'product_id' => $return['product_id'],
+                    'location' => $return['location'],
+                    'branch_id' => $branchId,
+                ], ['business_id' => $sale->business_id, 'quantity' => 0]);
+                $stock->increment('quantity', $return['quantity']);
+            }
+
+            $sale->payments()->delete();
+            $sale->items()->delete();
+            StockMovement::where('reference_type', 'sale')->where('reference_id', $sale->id)->delete();
+            $sale->delete();
+        });
+
+        return redirect()->route('sales.index')->with('status', 'Sale deleted. Products returned to stock.');
+    }
+
     public function receipt($sale)
     {
         $sale = Sale::withoutGlobalScope('branch')
