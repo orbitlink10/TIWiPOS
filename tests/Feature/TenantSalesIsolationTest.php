@@ -154,6 +154,7 @@ class TenantSalesIsolationTest extends TestCase
     {
         [$business, $branch, $owner] = $this->createActiveTenant('Delete Retail', 'delete@example.com');
         $product = $this->createProductWithStock($business->id, $branch->id, 'delete');
+        $this->openTestShift($owner);
         $this->actingAs($owner)->post(route('sale.store'), [
             'items' => [['product_id' => $product->id, 'quantity' => 2]],
             'method' => 'cash',
@@ -176,6 +177,7 @@ class TenantSalesIsolationTest extends TestCase
         [$business, $branch, $owner] = $this->createActiveTenant('Protected Retail', 'protected@example.com');
         [, , $otherOwner] = $this->createActiveTenant('Other Retail', 'other@example.com');
         $product = $this->createProductWithStock($business->id, $branch->id, 'protected');
+        $this->openTestShift($owner);
         $this->actingAs($owner)->post(route('sale.store'), [
             'items' => [['product_id' => $product->id, 'quantity' => 1]],
             'method' => 'cash',
