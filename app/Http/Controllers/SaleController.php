@@ -294,8 +294,16 @@ class SaleController extends Controller
             $grouped[$item['product_id']] = ($grouped[$item['product_id']] ?? 0) + $item['quantity'];
         }
 
+        $seenSerials = [];
         foreach ($grouped as $productId => $qty) {
             $product = Product::with('stocks')->findOrFail($productId);
+            $serial = mb_strtolower(trim((string) $product->serial_number));
+            if ($serial !== '') {
+                if ($qty !== 1 || isset($seenSerials[$serial])) {
+                    throw ValidationException::withMessages(['items' => 'Serial number ' . $product->serial_number . ' can only be added once.']);
+                }
+                $seenSerials[$serial] = true;
+            }
             $available = $product->stockOnHand(null, $branchId);
             if ($qty > $available) {
                 return back()->withErrors(['items' => 'Not enough stock for ' . $product->name . ' (available: ' . $available . ').'])->withInput();

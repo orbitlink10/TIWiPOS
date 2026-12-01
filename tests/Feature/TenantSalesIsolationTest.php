@@ -150,10 +150,32 @@ class TenantSalesIsolationTest extends TestCase
         ]);
     }
 
+    public function test_sale_rejects_repeated_serials_and_serial_quantities_above_one(): void
+    {
+        [$business, $branch, $owner] = $this->createActiveTenant('Serial Retail', 'serial@example.com');
+        $product = $this->createProductWithStock($business->id, $branch->id, 'serial');
+        $otherProduct = $this->createProductWithStock($business->id, $branch->id, 'other-serial');
+        $otherProduct->update(['serial_number' => strtolower($product->serial_number)]);
+        $this->openTestShift($owner);
+
+        foreach ([
+            [['product_id' => $product->id, 'quantity' => 2]],
+            [['product_id' => $product->id, 'quantity' => 1], ['product_id' => $product->id, 'quantity' => 1]],
+            [['product_id' => $product->id, 'quantity' => 1], ['product_id' => $otherProduct->id, 'quantity' => 1]],
+        ] as $items) {
+            $this->actingAs($owner)->post(route('sale.store'), ['items' => $items, 'method' => 'cash'])
+                ->assertSessionHasErrors('items');
+        }
+
+        $this->assertDatabaseCount('sales', 0);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'quantity' => 10]);
+    }
+
     public function test_deleting_sale_restores_stock_and_removes_payment_and_items(): void
     {
         [$business, $branch, $owner] = $this->createActiveTenant('Delete Retail', 'delete@example.com');
         $product = $this->createProductWithStock($business->id, $branch->id, 'delete');
+        $product->update(['serial_number' => null]);
         $this->openTestShift($owner);
         $this->actingAs($owner)->post(route('sale.store'), [
             'items' => [['product_id' => $product->id, 'quantity' => 2]],

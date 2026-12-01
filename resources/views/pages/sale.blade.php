@@ -934,6 +934,11 @@
         let nextQty = parseInt(qtyInput?.value || currentQty, 10);
         let nextPrice = parseMoney(priceInput?.value || currentPrice);
 
+        if (tr.dataset.serial && nextQty !== 1) {
+            showFeedback('A serial number can only be added once.');
+            nextQty = 1;
+        }
+
         if (!Number.isInteger(nextQty) || nextQty < 1) {
             nextQty = currentQty;
         }
@@ -988,9 +993,23 @@
         const hasManualPrice = unitInput.value !== null && unitInput.value.trim() !== '';
         const price = hasManualPrice ? parseMoney(unitInput.value) : defaultPrice;
         const stock = parseInt(option.dataset.stock || 0, 10);
-        const serial = option.dataset.serial || 'N/A';
+        const serialNumber = (option.dataset.serial || '').trim();
+        const serial = serialNumber || 'N/A';
         const qty = parseInt(qtyInput.value || 0, 10);
         const inCartQty = quantityAlreadyInCart(productId);
+
+        if (serialNumber) {
+            const duplicate = Array.from(cartBody.querySelectorAll('tr')).some((row) =>
+                (row.dataset.serial || '').toLowerCase() === serialNumber.toLowerCase());
+            if (duplicate) {
+                showFeedback('Serial number ' + serialNumber + ' is already in the cart.');
+                return false;
+            }
+            if (qty !== 1) {
+                showFeedback('A serial number can only be added once. Set quantity to 1.');
+                return false;
+            }
+        }
 
         if (!Number.isInteger(qty) || qty < 1) {
             showFeedback('Enter a valid quantity.');
@@ -1020,6 +1039,7 @@
         const tr = document.createElement('tr');
         tr.dataset.subtotal = String(lineSubtotal);
         tr.dataset.productId = String(productId);
+        tr.dataset.serial = serialNumber;
         tr.dataset.qty = String(qty);
         tr.dataset.stock = String(stock);
         tr.dataset.unitPrice = String(price.toFixed(2));
@@ -1030,7 +1050,7 @@
                 <div class="line-item-meta">Serial: ${escapeHtml(serial)}</div>
             </td>
             <td class="align-right">
-                <input type="number" min="1" aria-label="Quantity for ${escapeHtml(name)}" class="line-edit line-qty-input" value="${qty}">
+                <input type="number" min="1" ${serialNumber ? 'max="1" readonly' : ''} aria-label="Quantity for ${escapeHtml(name)}" class="line-edit line-qty-input" value="${qty}">
             </td>
             <td class="align-right">
                 <input type="number" min="0.01" step="0.01" aria-label="Unit price for ${escapeHtml(name)}" class="line-edit line-price-input" value="${price.toFixed(2)}">
