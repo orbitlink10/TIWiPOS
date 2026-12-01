@@ -70,9 +70,11 @@
             gap: 12px;
             color: #fff;
             text-decoration: none;
+            min-width: 0;
         }
 
         .brand-mark {
+            flex-shrink: 0;
             width: 42px;
             height: 42px;
             border-radius: 12px;
@@ -92,6 +94,7 @@
             font-weight: 800;
             letter-spacing: 0.01em;
             line-height: 1.1;
+            overflow-wrap: anywhere;
         }
 
         .brand-subtitle {
@@ -558,7 +561,7 @@
                 <a href="{{ auth()->user()->is_super_admin ? route('admin.tenants.index') : route('home') }}" class="brand">
                     <span class="brand-mark">TP</span>
                     <span>
-                        <span class="brand-title">Tiwi POS</span>
+                        <span class="brand-title">{{ auth()->user()->is_super_admin ? 'Tiwi POS' : (auth()->user()->business?->name ?: 'Tiwi POS') }}</span>
                         <span class="brand-subtitle">Retail Console</span>
                     </span>
                 </a>
