@@ -24,6 +24,7 @@ class StockControlController extends Controller
             'tab' => ['nullable', Rule::in(['stock', 'movements'])], 'q' => ['nullable', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists('categories', 'id')->where('business_id', Tenant::businessId())],
             'status' => ['nullable', Rule::in(['in', 'low', 'out'])],
+            'location' => ['nullable', 'string', 'max:100'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => array_merge(['nullable', 'date_format:Y-m-d'], $request->filled('from') ? ['after_or_equal:from'] : []),
             'type' => ['nullable', Rule::in(['sale', 'purchase', 'adjustment', 'return'])],
@@ -31,9 +32,12 @@ class StockControlController extends Controller
         $tab = $filters['tab'] ?? 'stock';
         $search = trim($filters['q'] ?? '');
         $canViewValue = $request->user()->canViewFinancials();
+        $locations = ProductStock::where('business_id', Tenant::businessId())->where('branch_id', Tenant::branchId())
+            ->distinct()->orderBy('location')->pluck('location');
         $categories = Category::where('business_id', Tenant::businessId())->whereNull('parent_id')->orderBy('name')->get(['id', 'name']);
         if ($tab === 'movements') {
             $rows = StockMovement::where('business_id', Tenant::businessId())->where('branch_id', Tenant::branchId())
+                ->when($filters['location'] ?? null, fn ($query, $location) => $query->where('location', $location))
                 ->with(['product:id,name,sku', 'user:id,name'])
                 ->when($filters['from'] ?? null, fn ($query, $date) => $query->whereDate('created_at', '>=', $date))
                 ->when($filters['to'] ?? null, fn ($query, $date) => $query->whereDate('created_at', '<=', $date))
@@ -44,6 +48,7 @@ class StockControlController extends Controller
             $totals = null;
         } else {
             $stock = ProductStock::where('business_id', Tenant::businessId())->where('branch_id', Tenant::branchId())
+                ->when($filters['location'] ?? null, fn ($query, $location) => $query->where('location', $location))
                 ->selectRaw('product_id, SUM(quantity) as quantity')->groupBy('product_id');
             $query = Product::where('products.business_id', Tenant::businessId())->leftJoinSub($stock, 'stock_totals', 'stock_totals.product_id', '=', 'products.id')
                 ->select('products.id', 'name', 'sku', 'category_id', 'stock_alert', 'is_active')
@@ -66,7 +71,7 @@ class StockControlController extends Controller
             $rows = $query->with('category.parent')->orderBy('name')->orderBy('products.id')->paginate(25)->withQueryString();
         }
 
-        return view('pages.stock_control.index', compact('filters', 'tab', 'search', 'canViewValue', 'categories', 'rows', 'totals'));
+        return view('pages.stock_control.index', compact('filters', 'tab', 'search', 'canViewValue', 'categories', 'locations', 'rows', 'totals'));
     }
 
     public function adjust(Request $request)

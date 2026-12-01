@@ -176,7 +176,8 @@ class SaleTaxTest extends TestCase
             'business_id' => $businessId,
             'name' => 'Tax Product '.$token,
             'sku' => 'SKU-'.$token,
-            'serial_number' => 'SER-'.$token,
+            // These tax cases sell multiple units; serial-numbered units must be sold individually.
+            'serial_number' => null,
             'price' => $price,
             'cost' => 0,
             'stock_alert' => 0,

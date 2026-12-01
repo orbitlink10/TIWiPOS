@@ -1,0 +1,86 @@
+{
+  "scope": "Repository fix and local MySQL restored-copy validation only. No production changes.",
+  "verified_repository_findings": [
+    {
+      "commit": "b0a062091999b0f11d5a5457e23bad20bbaad318",
+      "author_and_commit_time_nairobi": "2026-11-25T23:54:38+03:00",
+      "finding": "Stock Control was redirected to stock periods and balance/movement navigation was removed. Period lines are saved count snapshots, not the live catalogue.",
+      "deployment_time": "Unknown: deployment logs and deployed SHA are unavailable. Commit time is not deployment evidence."
+    },
+    {
+      "finding": "The original product_stocks unique index used product_id and location, omitting branch_id. A shared catalogue product could not have the same location label in two branches.",
+      "origin": "2026_01_22_162046_create_product_stocks_table; branch columns added by 2026_01_26_120000_add_saas_business_and_branch_support without changing this index."
+    }
+  ],
+  "catalogue_trace": {
+    "connection": "Product, ProductStock, sales and purchase models use the configured default database; no separate product connection override was found.",
+    "registration": "ProductController::store writes products and ProductStock rows using the product ID; business and branch context come from Tenant/model scopes.",
+    "live_balances": "StockControlController::index starts with products.business_id, left joins product_stocks grouped by product for the current business and branch, and optionally filters a location. Products with no stock row show zero; inactive products are retained. No product creation-date filter is applied.",
+    "sale": "SaleController uses product IDs from products and consumes ProductStock by branch/location.",
+    "purchase": "PurchaseReceiptController validates the existing business product ID and increases its branch/location stock. Receipt serials reference purchase_receipt_lines.product_id.",
+    "adjustment": "StockControlController::storeAdjustment updates the existing business product's branch/location row with an operation token for retry protection.",
+    "count_history": "StockPeriodController stores snapshots in stock_period_lines; these remain historical snapshots and are not merged into products."
+  },
+  "local_restored_copy": {
+    "source_database": "tiwipos",
+    "verification_database": "tiwipos_catalogue_verify_20261201",
+    "original_database_modified": false,
+    "all_local_products_predate_cutoff": true,
+    "cutoff_nairobi": "2026-11-25T00:00:00+03:00",
+    "cutoff_utc": "2026-11-24T21:00:00Z",
+    "businesses": [
+      {"business_id": 1, "products_before": 2, "products_after": 2, "older_products": 2, "newer_products": 0, "branch_id": 1, "location": "main", "units_before": 194, "units_after": 194},
+      {"business_id": 2, "products_before": 3, "products_after": 3, "older_products": 3, "newer_products": 0, "branch_id": 2, "location": "main", "units_before": 1, "units_after": 1}
+    ],
+    "unchanged_row_fingerprints": {"products": 5, "product_stocks": 5, "sales": 6, "sale_items": 6, "stock_movements": 7, "supplier_invoices": 0, "supplier_invoice_items": 0},
+    "invalid_stock_ownership_or_missing_branch_rows": 0,
+    "unresolved_matches": [{"business_id": 2, "product_ids": [3, 5], "reason": "Same name only; different SKUs and prices, one has a serial and the other does not. Not sufficient evidence to merge."}],
+    "automatic_merges": 0,
+    "planned_product_or_quantity_changes": 0,
+    "original_schema_limit": "The local database has pending pre-existing migrations and no post-25-November products. Only the new index migration was applied to its restored copy; this copy is not a current production snapshot."
+  },
+  "schema_dry_run": [
+    "ALTER TABLE product_stocks ADD UNIQUE product_stocks_product_branch_location_unique (product_id, branch_id, location)",
+    "ALTER TABLE product_stocks DROP INDEX product_stocks_product_id_location_unique"
+  ],
+  "backup": {
+    "local_dump_created_and_restored_successfully": true,
+    "local_dump_bytes": 88439,
+    "sha256": "882D0FDD5572EAA10006ED8B1384F6F8CE38802EFBFBD3BD062276DCBF930D2E",
+    "production_backup_confirmed": false
+  },
+  "validation": {
+    "full_suite": "137 tests passed, 1649 assertions, after final migration and test refinements.",
+    "coverage": ["old and new product cohorts", "same-name distinct variants", "business isolation", "branch and warehouse balances", "inactive and missing-stock rows", "registration to sale", "purchase and adjustment use existing product IDs", "historical receipt and invoice rendering", "adjustment retry", "audit retry", "migration retry", "safe rollback and refusal to collapse branch balances"],
+    "mysql_migration_apply_retry_rollback_reapply": "passed on restored local copy",
+    "mysql_branch_constraint": "A transaction on the restored copy confirmed the same product/main location can hold stock in two branches and a duplicate balance in one branch is rejected. All test inserts were rolled back; 5 stock rows and 195 units remain.",
+    "blade_compilation": "passed",
+    "diff_whitespace_check": "passed"
+  },
+  "files_changed": [
+    "routes/web.php",
+    "app/Http/Controllers/StockControlController.php",
+    "resources/views/layouts/app.blade.php",
+    "resources/views/pages/stock_control/index.blade.php",
+    "resources/views/pages/stock_control/periods.blade.php",
+    "app/Console/Commands/AuditProductCatalogue.php",
+    "database/migrations/2026_12_01_180000_scope_product_stock_uniqueness_to_branch.php",
+    "tests/Feature/StockSubCategoryListingTest.php",
+    "tests/Feature/RetailWorkflowTest.php",
+    "tests/Feature/SaleTaxTest.php",
+    "docs/stock-catalogue-validation-2026-12-01.json"
+  ],
+  "rollout": [
+    "Obtain read-only production access or a recent authorized production snapshot, affected business ID, deployed SHA and deployment logs around 25 November Nairobi time.",
+    "Run catalogue:audit --business=<ID> and compare product cohorts, tenant/branch ownership and per-location balances against the deployed query. Never infer a match from names alone.",
+    "Create a consistent production backup, record its hash, and prove a restore to an isolated database. Repeat tests and read-only reconciliation on that restore.",
+    "Show production dry-run output, reconciliation and verified backup to the owner, then WAIT FOR EXPLICIT APPROVAL.",
+    "After approval only: deploy reviewed code, apply this specific index migration after checking prerequisites and existing indexes, rebuild the relevant application caches, then reconcile per branch/location and verify receipts/invoices. Review unrelated pending migrations separately."
+  ],
+  "rollback": [
+    "Prefer reverting application code while retaining the compatible branch-aware index, preserving legitimate stock in separate branches.",
+    "The migration down method restores the old index only if no product/location pair spans multiple rows. It refuses rollback before making changes when separate branch balances exist.",
+    "Never merge or sum balances to satisfy the old index. Use a verified backup under an approved recovery plan if database restoration is required; account for transactions since the backup."
+  ],
+  "production_status": "Not deployed. Production root cause, counts, deployment timing and restorable backup remain unverified pending access."
+}

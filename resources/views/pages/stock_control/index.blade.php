@@ -17,6 +17,7 @@
         <p class="sc-muted">{{ number_format($rows->total()) }} matching {{ $tab==='stock' ? 'products' : 'movements' }}@if($tab==='stock') &middot; Totals reflect these filters, including inactive products.@endif</p>
         <form method="GET" action="{{ route('stock-control.index') }}" class="sc-filters">
             <input type="hidden" name="tab" value="{{ $tab }}">
+            <label class="sc-field">Location<select name="location"><option value="">All locations in this branch</option>@foreach($locations as $location)<option value="{{ $location }}" @selected(($filters['location']??'')===$location)>{{ $location }}</option>@endforeach</select></label>
             <label class="sc-field">Search<input type="search" name="q" value="{{ $search }}" maxlength="100" placeholder="{{ $tab==='stock' ? 'Name, SKU or barcode…' : 'Product, SKU or note…' }}"></label>
             @if($tab==='stock')
             <label class="sc-field">Category<select name="category_id"><option value="">All categories</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected((string)($filters['category_id']??'')===(string)$category->id)>{{ $category->name }}</option>@endforeach</select></label>

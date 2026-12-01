@@ -47,6 +47,9 @@ class RetailWorkflowTest extends TestCase
         $this->post(route('purchases.receive.store',$invoice),$receive)->assertSessionHasNoErrors();
         $this->assertEquals(15,$product->stocks()->sum('quantity'));
         $this->assertTrue((bool)$invoice->fresh()->stock_received);
+        $this->get(route('stock-control.index'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->count() === 1 && $rows->first()->id === $product->id && (int) $rows->first()->on_hand === 15);
+        $this->get(route('purchases.show', $invoice))->assertOk();
 
         $this->actingAs($staff)->get(route('stock-control.periods.index'))->assertForbidden();
         $this->post(route('shifts.open'),['opening_cash'=>'10'])->assertSessionHasNoErrors();
@@ -75,6 +78,10 @@ class RetailWorkflowTest extends TestCase
         $this->post(route('sale.store'),['items'=>[['product_id'=>$product->id,'quantity'=>1]],'method'=>'cash'])->assertSessionHasNoErrors();
         $this->actingAs($owner)->post(route('stock-control.periods.post',$period),['version'=>2,'confirmation'=>1])->assertSessionHasNoErrors()->assertRedirect(route('stock-control.variance',['period'=>$period->id]));
         $this->assertEquals(11,$product->stocks()->sum('quantity'));
+        $this->get(route('stock-control.index'))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->count() === 1 && $rows->first()->id === $product->id && (int) $rows->first()->on_hand === 11);
+        $this->get(route('sale.receipt', $sale))->assertOk()->assertSee('Workflow Router');
+        $this->get(route('purchases.show', $invoice))->assertOk();
         $this->assertSame($period->id,$shift->fresh()->stock_period_id);
         $this->assertNotNull($shift->fresh()->stock_locked_at);
         $this->assertSame(1,$period->shifts()->count());
