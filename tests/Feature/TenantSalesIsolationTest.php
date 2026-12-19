@@ -171,6 +171,50 @@ class TenantSalesIsolationTest extends TestCase
         $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'quantity' => 10]);
     }
 
+    public function test_sold_serial_cannot_be_sold_again_even_in_another_branch(): void
+    {
+        [$business, $branch, $owner] = $this->createActiveTenant('Sold Serial', 'sold@example.com');
+        $product = $this->createProductWithStock($business->id, $branch->id, 'sold');
+        $this->openTestShift($owner);
+        $data = ['items' => [['product_id' => $product->id, 'quantity' => 1]], 'method' => 'cash'];
+        $this->actingAs($owner)->post(route('sale.store'), $data)->assertSessionHasNoErrors();
+        $sale = Sale::firstOrFail();
+        $this->put(route('sales.update', $sale), $data)->assertSessionHasNoErrors();
+        $this->post(route('sale.store'), $data)->assertSessionHasErrors('items');
+
+        $otherBranch = Branch::create(['business_id' => $business->id, 'name' => 'Other', 'code' => 'OTHER']);
+        ProductStock::create(['business_id' => $business->id, 'branch_id' => $otherBranch->id,
+            'product_id' => $product->id, 'location' => 'main', 'quantity' => 5]);
+        $otherCashier = User::factory()->create(['business_id' => $business->id, 'branch_id' => $otherBranch->id, 'role' => 'cashier']);
+        $this->openTestShift($otherCashier);
+        $this->post(route('sale.store'), $data)
+            ->assertSessionHasErrors('items');
+        $this->assertDatabaseCount('sales', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $product->id, 'branch_id' => $branch->id, 'quantity' => 9]);
+    }
+
+    public function test_edit_cannot_reuse_a_sold_serial_or_increase_serial_quantity(): void
+    {
+        [$business, $branch, $owner] = $this->createActiveTenant('Edit Serial', 'edit-serial@example.com');
+        $product = $this->createProductWithStock($business->id, $branch->id, 'first');
+        $other = $this->createProductWithStock($business->id, $branch->id, 'second');
+        $this->openTestShift($owner);
+        foreach ([$product, $other] as $unit) {
+            $this->actingAs($owner)->post(route('sale.store'), [
+                'items' => [['product_id' => $unit->id, 'quantity' => 1]], 'method' => 'cash',
+            ])->assertSessionHasNoErrors();
+        }
+        $sale = Sale::latest('id')->firstOrFail();
+        foreach ([[$product, 1], [$other, 2]] as [$unit, $quantity]) {
+            $this->put(route('sales.update', $sale), [
+                'items' => [['product_id' => $unit->id, 'quantity' => $quantity]], 'method' => 'cash',
+            ])->assertSessionHasErrors('items');
+        }
+        $this->assertDatabaseCount('sale_items', 2);
+        $this->assertDatabaseHas('product_stocks', ['product_id' => $other->id, 'quantity' => 9]);
+    }
+
     public function test_deleting_sale_restores_stock_and_removes_payment_and_items(): void
     {
         [$business, $branch, $owner] = $this->createActiveTenant('Delete Retail', 'delete@example.com');

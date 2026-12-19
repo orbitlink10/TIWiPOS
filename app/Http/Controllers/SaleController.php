@@ -70,6 +70,34 @@ class SaleController extends Controller
         return self::$saleItemsHasUnitCost = Schema::hasColumn('sale_items', 'unit_cost');
     }
 
+    private function lockSerialSales(): void
+    {
+        // Coordinate checkouts and edits across all branches of the tenant.
+        DB::table('businesses')->where('id', Tenant::businessId())->lockForUpdate()->first();
+    }
+
+    private function ensureSerialsAreAvailable(array $lines, ?int $exceptSaleId = null): void
+    {
+        $seen = [];
+        foreach ($lines as $line) {
+            $serial = trim((string) ($line['serial_number'] ?? ''));
+            if ($serial === '') continue;
+            $key = mb_strtolower($serial);
+            if ((int) $line['quantity'] !== 1 || isset($seen[$key])) {
+                throw ValidationException::withMessages(['items' => 'Serial number ' . $serial . ' can only be added once.']);
+            }
+            $seen[$key] = true;
+            $sold = SaleItem::withoutGlobalScopes()
+                ->where('business_id', Tenant::businessId())
+                ->when($exceptSaleId, fn ($query) => $query->where('sale_id', '!=', $exceptSaleId))
+                ->whereRaw('LOWER(TRIM(serial_number)) = ?', [$key])
+                ->lockForUpdate()->first();
+            if ($sold) {
+                throw ValidationException::withMessages(['items' => 'Serial number ' . $serial . ' has already been sold.']);
+            }
+        }
+    }
+
     private function consumeStockForSale(Product $product, int $quantity, ?int $branchId, Sale $sale, string $note): void
     {
         $stocks = ProductStock::query()
@@ -370,6 +398,8 @@ class SaleController extends Controller
         $payments = $this->resolvePayments($data, $total);
 
         DB::transaction(function () use ($data, $saleNumber, $subtotal, $tax, $total, $installationAmount, $lineItems, $branchId, $payments) {
+            $this->lockSerialSales();
+            $this->ensureSerialsAreAvailable($lineItems);
             $shift = CashierShift::currentQuery()->lockForUpdate()->first();
             if (!$shift) throw ValidationException::withMessages(['shift' => 'Your shift is closed. Open a new shift before completing this sale.']);
             $sale = Sale::create([
@@ -485,6 +515,7 @@ class SaleController extends Controller
         $branchId = $sale->branch_id ?? Tenant::branchId();
 
         DB::transaction(function () use ($data, $sale, $branchId, $request) {
+            $this->lockSerialSales();
             if ($sale->cashier_shift_id) {
                 $shift = CashierShift::where('business_id', $sale->business_id)->where('branch_id', $sale->branch_id)
                     ->whereKey($sale->cashier_shift_id)->lockForUpdate()->firstOrFail();
@@ -548,10 +579,6 @@ class SaleController extends Controller
                 }
             }
 
-            // Remove old rows
-            SaleItem::where('sale_id', $sale->id)->delete();
-            StockMovement::where('reference_type', 'sale')->where('reference_id', $sale->id)->delete();
-
             $subtotal = 0;
             $lineItems = [];
 
@@ -566,6 +593,9 @@ class SaleController extends Controller
                 } elseif (!array_key_exists('sale_item_id', $item)) {
                     // Older clients omit row IDs. Preserve an unambiguous recorded price.
                     $priorRows = $sale->items->where('product_id', $product->id);
+                    if ($priorRows->pluck('serial_number')->filter()->unique()->count() > 1) {
+                        throw ValidationException::withMessages(['items' => 'Reload this sale to preserve its recorded serial numbers.']);
+                    }
                     if ($priorRows->pluck('unit_price')->unique()->count() > 1) {
                         throw ValidationException::withMessages(['items' => 'Reload this sale to preserve its different recorded unit prices.']);
                     }
@@ -579,9 +609,14 @@ class SaleController extends Controller
                     'quantity' => $item['quantity'],
                     'unit_price' => $unitPrice,
                     'unit_cost' => round((float) ($priorItem?->unit_cost ?? $product->cost), 2),
+                    'serial_number' => $priorItem?->serial_number ?? $product->serial_number,
                     'subtotal' => $lineSubtotal,
                 ];
             }
+
+            $this->ensureSerialsAreAvailable($lineItems, $sale->id);
+            SaleItem::where('sale_id', $sale->id)->delete();
+            StockMovement::where('reference_type', 'sale')->where('reference_id', $sale->id)->delete();
 
             $installationAmount = round((float) ($data['installation_amount'] ?? $sale->installation_amount ?? 0), 2);
             $tax = $request->boolean('apply_tax')
@@ -602,7 +637,7 @@ class SaleController extends Controller
                 ];
 
                 if ($this->saleItemsHasSerialNumberColumn()) {
-                    $payload['serial_number'] = $line['product']->serial_number;
+                    $payload['serial_number'] = $line['serial_number'];
                 }
                 if ($this->saleItemsHasUnitCostColumn()) {
                     $payload['unit_cost'] = $line['unit_cost'];

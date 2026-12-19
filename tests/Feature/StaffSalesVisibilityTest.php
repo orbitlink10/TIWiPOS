@@ -174,7 +174,8 @@ class StaffSalesVisibilityTest extends TestCase
             'business_id' => $businessId,
             'name' => 'Shared Product ' . $token,
             'sku' => 'SKU-' . $token,
-            'serial_number' => 'SER-' . $token,
+            // Access tests sell multiple units of this shared product.
+            'serial_number' => null,
             'cost' => 50,
             'price' => 100,
             'stock_alert' => 0,

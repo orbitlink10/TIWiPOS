@@ -18,7 +18,7 @@
                 'name' => $item->product->name ?? 'Product',
                 'quantity' => $item->quantity,
                 'unit_price' => $item->unit_price,
-                'serial' => $item->product->serial_number ?? 'N/A',
+                'serial' => $item->serial_number ?? $item->product->serial_number ?? 'N/A',
             ];
         })->values();
     @endphp

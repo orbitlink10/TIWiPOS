@@ -104,6 +104,33 @@ class RetailWorkflowTest extends TestCase
         $this->withSession(['branch_id'=>$otherBranch->id])->get(route('stock-control.variance',['period'=>$period->id,'export'=>'csv']))->assertNotFound();
     }
 
+    public function test_received_serial_is_preserved_on_edit_and_cannot_be_resold(): void
+    {
+        [$business, $branch, $owner, , $category] = $this->shop();
+        $product = Product::create(['business_id' => $business->id, 'name' => 'Serial Router', 'sku' => 'SERIAL-ROUTER',
+            'category_id' => $category->id, 'price' => 100, 'cost' => 50, 'is_active' => true]);
+        $supplier = Supplier::create(['business_id' => $business->id, 'name' => 'Serial Supplier']);
+        $this->post(route('purchases.store'), ['supplier_id' => $supplier->id, 'supplied_at' => today()->toDateString(),
+            'terms' => 'credit', 'due_at' => today()->addDay()->toDateString(), 'amount' => '0', 'method' => 'cash',
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_cost' => '50']]])->assertSessionHasNoErrors();
+        $invoice = SupplierInvoice::sole();
+        $this->post(route('purchases.receive.store', $invoice), ['receipt_token' => (string) Str::uuid(),
+            'received_at' => today()->toDateString(), 'lines' => [$invoice->items()->sole()->id =>
+                ['quantity' => 2, 'serial_numbers' => "RECEIVED-ONE\nRECEIVED-TWO"]]])->assertSessionHasNoErrors();
+        $this->openTestShift($owner);
+        $data = ['items' => [['product_id' => $product->id, 'quantity' => 1, 'serial_number' => 'RECEIVED-ONE']], 'method' => 'cash'];
+        $this->post(route('sale.store'), $data)->assertSessionHasNoErrors();
+        $sale = Sale::sole();
+        $this->put(route('sales.update', $sale), ['items' => [['product_id' => $product->id,
+            'quantity' => 1, 'sale_item_id' => $sale->items()->sole()->id]], 'method' => 'cash'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sale_items', ['sale_id' => $sale->id, 'serial_number' => 'RECEIVED-ONE']);
+        $data['items'][0]['serial_number'] = ' received-one ';
+        $this->post(route('sale.store'), $data)->assertSessionHasErrors('items');
+        $data['items'][0]['serial_number'] = 'RECEIVED-TWO';
+        $this->post(route('sale.store'), $data)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('sales', 2);
+    }
+
     public function test_two_sales_in_the_same_second_get_distinct_receipts(): void
     {
         [$business,$branch,$owner,$staff,$category] = $this->shop();
