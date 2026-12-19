@@ -152,6 +152,11 @@
                     <div class="stat-value">KES {{ number_format($stats['stock_value'], 2) }}</div>
                     <div class="badge-soft" style="background:#e4f7ec;color:#117a39;">At selling price</div>
                 </div>
+                <div class="stat-card">
+                    <div class="stat-label">Owed to Suppliers</div>
+                    <div class="stat-value">KES {{ number_format($stats['supplier_balance'], 2) }}</div>
+                    <div class="badge-soft" style="background:#fff4e5;color:#b45b00;">Outstanding balance</div>
+                </div>
             @endif
         </div>
 

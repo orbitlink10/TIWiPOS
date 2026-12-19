@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\ProductStock;
 use App\Models\Sale;
 use App\Models\Subscription;
+use App\Models\Supplier;
+use App\Models\SupplierInvoice;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -16,6 +18,61 @@ use Tests\TestCase;
 class DashboardTaxCardTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_dashboard_shows_unpaid_supplier_balances_for_current_tenant_and_branch(): void
+    {
+        $user = $this->createActiveOwner();
+        $otherUser = $this->createActiveOwner();
+        $otherBranch = Branch::create([
+            'business_id' => $user->business_id,
+            'name' => 'Other Branch',
+            'code' => 'OTHER',
+        ]);
+
+        foreach ([
+            [$user, $user->branch_id, 125050, 25000],
+            [$user, $user->branch_id, 50000, 0],
+            [$user, $user->branch_id, 10000, 10000],
+            [$user, $otherBranch->id, 900000, 0],
+            [$otherUser, $otherUser->branch_id, 800000, 0],
+        ] as [$owner, $branchId, $total, $paid]) {
+            $supplier = Supplier::create([
+                'business_id' => $owner->business_id,
+                'name' => 'Dashboard Supplier',
+            ]);
+            $invoice = SupplierInvoice::create([
+                'business_id' => $owner->business_id,
+                'branch_id' => $branchId,
+                'supplier_id' => $supplier->id,
+                'supplied_at' => today(),
+                'terms' => 'credit',
+                'total_cents' => $total,
+            ]);
+            if ($paid) {
+                $invoice->payments()->create([
+                    'amount_cents' => $paid,
+                    'paid_at' => today(),
+                    'method' => 'cash',
+                ]);
+            }
+        }
+
+        $this->actingAs($user)->get(route('home'))
+            ->assertOk()
+            ->assertSee('Owed to Suppliers')
+            ->assertSee('KES 1,500.50')
+            ->assertViewHas('stats', fn (array $stats) => $stats['supplier_balance'] === 1500.5);
+    }
+
+    public function test_dashboard_shows_zero_when_no_supplier_invoices_exist(): void
+    {
+        $user = $this->createActiveOwner();
+
+        $this->actingAs($user)->get(route('home'))
+            ->assertOk()
+            ->assertSee('Owed to Suppliers')
+            ->assertViewHas('stats', fn (array $stats) => $stats['supplier_balance'] == 0);
+    }
 
     public function test_manager_sees_stock_value_for_current_branch_only(): void
     {

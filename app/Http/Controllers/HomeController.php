@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\SupplierInvoice;
 use App\Support\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -44,8 +45,17 @@ class HomeController extends Controller
         $weekSales = null;
         $todaySales = null;
         $todayTax = null;
+        $supplierBalance = null;
 
         if ($canViewFinancials) {
+            $supplierBalance = SupplierInvoice::query()
+                ->where('business_id', Tenant::businessId())
+                ->where('branch_id', $branchId)
+                ->select('id', 'total_cents')
+                ->withSum('payments', 'amount_cents')
+                ->get()
+                ->sum(fn ($invoice) => max(0, (int) $invoice->total_cents - (int) $invoice->payments_sum_amount_cents)) / 100;
+
             $monthSales = Sale::query()
                 ->withoutGlobalScope('branch')
                 ->where('status', 'completed')
@@ -150,6 +160,7 @@ class HomeController extends Controller
             'out_of_stock' => $outOfStock,
             'low_stock' => $lowStock,
             'stock_value' => $stockValue,
+            'supplier_balance' => $supplierBalance,
             'this_month' => $monthSales,
             'this_week' => $weekSales,
             'today' => $todaySales,
