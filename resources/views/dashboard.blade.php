@@ -29,6 +29,9 @@
         box-shadow:0 12px 30px rgba(0,0,0,0.05);
     }
     .stat-label { color: var(--muted); font-weight:600; margin-bottom:6px; }
+    .stat-card-link { display:block; color:inherit; text-decoration:none; transition:border-color .15s, box-shadow .15s; }
+    .stat-card-link:hover { border-color:#0b6fa4; box-shadow:0 12px 30px rgba(11,111,164,0.12); }
+    .stat-card-link:focus-visible { outline:3px solid #0b6fa4; outline-offset:3px; }
     .stat-value { font-size:22px; font-weight:800; color:#0f172a; }
     .badge-soft { display:inline-block; padding:6px 10px; border-radius:10px; background:#e8f5ff; color:#0b6fa4; font-weight:700; font-size:13px; }
     .monthly-panel { margin-top: 16px; padding: 16px; }
@@ -152,11 +155,11 @@
                     <div class="stat-value">KES {{ number_format($stats['stock_value'], 2) }}</div>
                     <div class="badge-soft" style="background:#e4f7ec;color:#117a39;">At selling price</div>
                 </div>
-                <div class="stat-card">
+                <a class="stat-card stat-card-link" href="{{ route('suppliers.index') }}" aria-label="Owed to Suppliers: view balances by supplier">
                     <div class="stat-label">Owed to Suppliers</div>
                     <div class="stat-value">KES {{ number_format($stats['supplier_balance'], 2) }}</div>
-                    <div class="badge-soft" style="background:#fff4e5;color:#b45b00;">Outstanding balance</div>
-                </div>
+                    <div class="badge-soft" style="background:#fff4e5;color:#b45b00;">View supplier balances &rarr;</div>
+                </a>
             @endif
         </div>
 
